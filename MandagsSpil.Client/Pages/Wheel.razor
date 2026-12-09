@@ -1,0 +1,82 @@
+﻿@page "/cod2-weapon-lotterwheel/{nation}"
+@inject WeaponApiClient WeaponApiClient
+
+<HeaderTitle Title="@nation" />
+<ShowBackButton />
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pt-4">
+    @if (_isLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-6" />
+    }
+    else if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-6">@_error</MudAlert>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" OnClick="LoadAsync">Retry</MudButton>
+    }
+    else if (Weapons.Count <= ExtraEntries.Length)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-6">
+            No weapons are configured for this nation yet.
+        </MudAlert>
+    }
+    else
+    {
+        <div class="d-flex justify-center" style="padding-top: 10vh;">
+            <MandagsSpil.Client.Pages.Components.LotteryWheel Weapons="Weapons" WinnerChanged="OnWinnerChanged" />
+        </div>
+    }
+</MudContainer>
+
+@code {
+    private static readonly string[] ExtraEntries = ["Pistol", "Free Weapon"];
+
+    [Parameter]
+    public string? nation { get; set; }
+
+    private List<string> Weapons = new();
+    private bool _isLoading = true;
+    private string? _error;
+    private string? _loadedNation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedNation == nation)
+        {
+            return;
+        }
+
+        _loadedNation = nation;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _error = null;
+
+        var result = await WeaponApiClient.GetByNationAsync(nation?.ToNationEnum() ?? NationEnum.Unknown);
+
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            _isLoading = false;
+            return;
+        }
+
+        // A weapon's weight decides how many slots it occupies on the wheel.
+        Weapons = (result.Data ?? [])
+            .SelectMany(weapon => Enumerable.Repeat(weapon.Name, weapon.Weight))
+            .ToList();
+
+        Weapons.AddRange(ExtraEntries);
+        Weapons.Shuffle();
+
+        _isLoading = false;
+    }
+
+    private void OnWinnerChanged(string winner)
+    {
+        Console.WriteLine($"Winner selected: {winner}");
+    }
+}

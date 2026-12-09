@@ -1,4 +1,6 @@
-﻿<Router AppAssembly="@typeof(App).Assembly">
+﻿@inject Cod2State Cod2State
+
+<Router AppAssembly="@typeof(App).Assembly">
     <Found Context="routeData">
         <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
         <FocusOnNavigate RouteData="@routeData" Selector="h1" />
@@ -12,7 +14,7 @@
 </Router>
 
 @* Required *@
-<MudThemeProvider @ref="_mudThemeProvider" @bind-IsDarkMode="_isDarkMode"/>
+<MudThemeProvider @ref="_mudThemeProvider" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
 
 @* Needed for dialogs *@
@@ -20,6 +22,8 @@
 
 @* Needed for snackbars *@
 <MudSnackbarProvider />
+
+<PWAUpdater />
 
 @code {
     private bool _isDarkMode;
@@ -30,6 +34,7 @@
         if (firstRender)
         {
             _isDarkMode = await _mudThemeProvider!.GetSystemDarkModeAsync();
+
             StateHasChanged();
         }
     }

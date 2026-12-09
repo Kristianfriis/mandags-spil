@@ -1,0 +1,47 @@
+﻿@page "/settings/general"
+@inject StorageService StorageService
+@inject Cod2State Cod2State
+@inject ISnackbar Snackbar
+
+<HeaderTitle Title="Settings" />
+<PageTitle>Settings</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
+    <MudStack Row="true">
+        <MudTextField @bind-Value="Username" Label="Cod2 Player Name" Variant="Variant.Outlined" />
+        <MudButton OnClick="Save" Color="Color.Primary" Variant="Variant.Filled" Class="ml-2">Save
+        </MudButton>
+    </MudStack>
+
+
+    <MudSwitch @bind-Value="IsDeveloperMode" Color="Color.Secondary" Class="mt-4" T="bool"
+        @bind-Value:after="SaveDeveloperMode">
+        Preview new features
+    </MudSwitch>
+
+</MudContainer>
+
+@code {
+    private string? Username { get; set; }
+    private bool IsDeveloperMode { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Username = await StorageService.GetUserNameAsync();
+        IsDeveloperMode = await StorageService.GetDeveloperModeAsync();
+    }
+
+    private async Task Save()
+    {
+        await StorageService.SetUserNameAsync(Username ?? string.Empty);
+        Cod2State.SetUserName(Username ?? "Unknown Soldier");
+        Snackbar.Add("Username saved", Severity.Success);
+    }
+
+    private async Task SaveDeveloperMode()
+    {
+        await StorageService.SetDeveloperModeAsync(IsDeveloperMode);
+        Cod2State.SetDeveloperMode(IsDeveloperMode);
+        Snackbar.Add("Developer mode setting saved", Severity.Success);
+    }
+}

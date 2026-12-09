@@ -1,0 +1,289 @@
+@page "/settings/weapons"
+@inject WeaponApiClient WeaponApiClient
+@inject ISnackbar Snackbar
+
+<HeaderTitle Title="Weapons" />
+<PageTitle>Weapons Settings</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
+    <MudText Typo="Typo.h5" GutterBottom="true">Weapons</MudText>
+    <MudText Typo="Typo.body2" Class="mb-4">
+        Manage the weapons used by the CoD2 randomizer. Every weapon type contributes
+        @WeaponWeightRules.WeightBudgetPerWeapon weight, so a nation's weights must always total
+        the number of weapon types × @WeaponWeightRules.WeightBudgetPerWeapon.
+    </MudText>
+
+    @if (_isLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+    }
+    else if (_loadError is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_loadError</MudAlert>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadAsync">Retry</MudButton>
+    }
+    else
+    {
+        <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+            @foreach (var nation in SupportedNations)
+            {
+                var draft = _drafts[nation];
+                var totalWeight = draft.Sum(row => row.Weight);
+                var budget = WeaponWeightRules.GetTotalWeightBudget(draft.Count);
+                var validationMessage = GetValidationMessage(nation);
+                var isValid = validationMessage is null;
+                var isSaving = _savingNation == nation;
+
+                <MudTabPanel Text="@GetNationLabel(nation)">
+                    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                        <MudStack Spacing="0">
+                            <MudText Typo="Typo.subtitle1">@GetNationLabel(nation) weapons</MudText>
+                            <MudText Typo="Typo.caption">
+                                @draft.Count weapon type(s)@(_dirty.Contains(nation) ? " · unsaved changes" : string.Empty)
+                            </MudText>
+                        </MudStack>
+                        <MudChip T="string" Variant="Variant.Outlined"
+                            Color="@(isValid ? Color.Success : Color.Warning)">
+                            Total weight: @totalWeight / @budget
+                        </MudChip>
+                    </MudStack>
+
+                    @if (validationMessage is not null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@validationMessage</MudAlert>
+                    }
+
+                    @if (draft.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="pa-4">No weapons for this nation yet.</MudText>
+                    }
+                    else
+                    {
+                        <MudTable Items="@draft" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                            <HeaderContent>
+                                <MudTh Style="width: 9rem">Order</MudTh>
+                                <MudTh>Name</MudTh>
+                                <MudTh Style="width: 9rem">Weight</MudTh>
+                                <MudTh Style="width: 4rem"></MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Order">
+                                    <MudNumericField T="int" @bind-Value="context.DisplayOrder" Min="1"
+                                        Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@isSaving"
+                                        @bind-Value:after="@(() => MarkDirty(nation))" />
+                                </MudTd>
+                                <MudTd DataLabel="Name">
+                                    <MudTextField @bind-Value="context.Name" Variant="Variant.Outlined"
+                                        Margin="Margin.Dense" MaxLength="100" Immediate="true" Disabled="@isSaving"
+                                        @bind-Value:after="@(() => MarkDirty(nation))" />
+                                </MudTd>
+                                <MudTd DataLabel="Weight">
+                                    <MudNumericField T="int" @bind-Value="context.Weight" Min="1"
+                                        Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@isSaving"
+                                        @bind-Value:after="@(() => MarkDirty(nation))" />
+                                </MudTd>
+                                <MudTd DataLabel="Remove" Style="text-align: right">
+                                    <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small"
+                                        Color="Color.Error" aria-label="Remove weapon" Disabled="@isSaving"
+                                        OnClick="@(() => RemoveRow(nation, context))" />
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+
+                    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-4">
+                        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add"
+                            Disabled="@isSaving" OnClick="@(() => AddRow(nation))">
+                            Add weapon
+                        </MudButton>
+                        <MudStack Row="true" Spacing="2">
+                            <MudButton Variant="Variant.Text" Disabled="@(!_dirty.Contains(nation) || isSaving)"
+                                OnClick="@(() => Discard(nation))">
+                                Discard
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                Disabled="@(!_dirty.Contains(nation) || !isValid || isSaving)"
+                                OnClick="@(() => SaveNationAsync(nation))">
+                                @(isSaving ? "Saving..." : "Save changes")
+                            </MudButton>
+                        </MudStack>
+                    </MudStack>
+                </MudTabPanel>
+            }
+        </MudTabs>
+    }
+</MudContainer>
+
+@code {
+    private static readonly NationEnum[] SupportedNations =
+    [
+        NationEnum.USA,
+        NationEnum.UK,
+        NationEnum.Germany,
+        NationEnum.USSR
+    ];
+
+    private List<WeaponDto> _saved = [];
+    private Dictionary<NationEnum, List<WeaponDraft>> _drafts = new();
+    private readonly HashSet<NationEnum> _dirty = [];
+    private bool _isLoading = true;
+    private string? _loadError;
+    private NationEnum? _savingNation;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        var result = await WeaponApiClient.GetAllAsync();
+
+        if (result.IsSuccess)
+        {
+            _saved = result.Data?.ToList() ?? [];
+            _drafts = SupportedNations.ToDictionary(nation => nation, BuildDraft);
+            _dirty.Clear();
+        }
+        else
+        {
+            _loadError = result.Error;
+        }
+
+        _isLoading = false;
+    }
+
+    private List<WeaponDraft> BuildDraft(NationEnum nation) =>
+        _saved
+            .Where(weapon => weapon.Nation == nation)
+            .OrderBy(weapon => weapon.DisplayOrder)
+            .Select(weapon => new WeaponDraft
+            {
+                Id = weapon.Id,
+                DisplayOrder = weapon.DisplayOrder,
+                Name = weapon.Name,
+                Weight = weapon.Weight
+            })
+            .ToList();
+
+    private string? GetValidationMessage(NationEnum nation)
+    {
+        var draft = _drafts[nation];
+
+        if (draft.Any(row => string.IsNullOrWhiteSpace(row.Name)))
+        {
+            return "Every weapon needs a name.";
+        }
+
+        if (draft.Any(row => row.DisplayOrder <= 0))
+        {
+            return "Display order must be greater than zero.";
+        }
+
+        if (draft.Any(row => row.Weight <= 0))
+        {
+            return "Weight must be greater than zero.";
+        }
+
+        if (draft.Select(row => row.DisplayOrder).Distinct().Count() != draft.Count)
+        {
+            return "Display order must be unique within a nation.";
+        }
+
+        var totalWeight = draft.Sum(row => row.Weight);
+        var budget = WeaponWeightRules.GetTotalWeightBudget(draft.Count);
+
+        return totalWeight == budget
+            ? null
+            : $"Weights total {totalWeight}, but {draft.Count} weapon type(s) require {budget}.";
+    }
+
+    private void MarkDirty(NationEnum nation)
+    {
+        if (_dirty.Add(nation))
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void AddRow(NationEnum nation)
+    {
+        var draft = _drafts[nation];
+
+        // A fresh weapon starts at the per-weapon budget, so an already balanced nation stays balanced.
+        draft.Add(new WeaponDraft
+        {
+            DisplayOrder = draft.Count == 0 ? 1 : draft.Max(row => row.DisplayOrder) + 1,
+            Weight = WeaponWeightRules.WeightBudgetPerWeapon
+        });
+
+        _dirty.Add(nation);
+    }
+
+    private void RemoveRow(NationEnum nation, WeaponDraft row)
+    {
+        _drafts[nation].Remove(row);
+        _dirty.Add(nation);
+    }
+
+    private void Discard(NationEnum nation)
+    {
+        _drafts[nation] = BuildDraft(nation);
+        _dirty.Remove(nation);
+    }
+
+    private async Task SaveNationAsync(NationEnum nation)
+    {
+        if (!_dirty.Contains(nation) || GetValidationMessage(nation) is not null)
+        {
+            return;
+        }
+
+        _savingNation = nation;
+
+        var request = _drafts[nation]
+            .Select(row => new SaveNationWeaponItem(
+                row.Id,
+                row.DisplayOrder,
+                row.Name.Trim(),
+                row.Weight))
+            .ToList();
+
+        var result = await WeaponApiClient.SaveNationAsync(nation, request);
+
+        _savingNation = null;
+
+        if (!result.IsSuccess)
+        {
+            Snackbar.Add(result.Error ?? "Could not save the weapons.", Severity.Error);
+            return;
+        }
+
+        var saved = result.Data ?? [];
+        _saved = _saved.Where(weapon => weapon.Nation != nation).Concat(saved).ToList();
+        _drafts[nation] = BuildDraft(nation);
+        _dirty.Remove(nation);
+
+        Snackbar.Add($"{GetNationLabel(nation)} weapons saved", Severity.Success);
+    }
+
+    private static string GetNationLabel(NationEnum nation) => nation switch
+    {
+        NationEnum.USA => "American",
+        NationEnum.UK => "British",
+        NationEnum.Germany => "German",
+        NationEnum.USSR => "Russian",
+        _ => nation.ToString()
+    };
+
+    private sealed class WeaponDraft
+    {
+        public int? Id { get; set; }
+
+        public int DisplayOrder { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public int Weight { get; set; }
+    }
+}
